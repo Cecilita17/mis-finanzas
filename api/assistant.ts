@@ -626,10 +626,10 @@ export async function handler(request: Request) {
           ...data,
           messages: [
             ...data.messages,
-            { id: crypto.randomUUID(), role: "user", text: body.text },
+            { id: crypto.randomUUID(), role: "user", at: Date.now(), text: body.text },
             {
               id: crypto.randomUUID(),
-              role: "assistant",
+              role: "assistant", at: Date.now(),
               text: "Revisá el importe y la categoría del aviso antes de guardarlo. Si fue una transferencia entre tus propias cuentas, descartalo.",
               proposal,
             },
@@ -734,7 +734,7 @@ export async function handler(request: Request) {
           messages: [
             { role: "system", content: instruction },
             {
-              role: "user",
+              role: "user", at: Date.now(),
               content: image
                 ? [
                     { type: "text", text: prompt },
@@ -852,12 +852,12 @@ export async function handler(request: Request) {
         advisedProposal.signature = sign(advisedProposal, user.id, proposalKey);
       const incomingAdvice: Message = {
         id: crypto.randomUUID(),
-        role: "user",
+        role: "user", at: Date.now(),
         text: body.text || "Consulta",
       };
       const outgoingAdvice: Message = {
         id: crypto.randomUUID(),
-        role: "assistant",
+        role: "assistant", at: Date.now(),
         text: advice.text,
         proposal: advisedProposal,
       };
@@ -987,7 +987,7 @@ export async function handler(request: Request) {
       /\$\s*\d|\d[\d.,]{3,}/.test(suggestion.text);
     const outgoing: Message = {
       id: crypto.randomUUID(),
-      role: "assistant",
+      role: "assistant", at: Date.now(),
       text:
         (suggestion.query
           ? answer(suggestion.query, data, current)
@@ -1001,7 +1001,7 @@ export async function handler(request: Request) {
     };
     const incoming: Message = {
       id: crypto.randomUUID(),
-      role: "user",
+      role: "user", at: Date.now(),
       text: body.text || "Ticket de compra",
     };
     await persist((d) => ({

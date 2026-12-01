@@ -75,23 +75,21 @@ export function parseAmounts(input: string, bare = true): number[] {
     rest = rest.replace(pattern, (...args) => {
       const m = args.slice(0, -2) as unknown as RegExpExecArray;
       const value = convert(m);
-      if (Number.isFinite(value) && value > 0) found.push(Math.round(value * 100));
+      if (Number.isFinite(value) && value > 0)
+        found.push(Math.round(value * 100));
       return " ";
     });
   };
   const decimal = (s: string) => Number(s.replace(",", "."));
-  take(
-    /(\d+(?:[.,]\d+)?)\s*(millones|millon|palos?|mil|k|lucas?)\b/g,
-    (m) => {
-      const unit = m[2];
-      const factor = /^(millon|palo)/.test(unit) ? 1_000_000 : 1_000;
-      const raw = m[1];
-      const n = /^\d{1,3}(?:\.\d{3})+$/.test(raw)
-        ? Number(raw.replace(/\./g, ""))
-        : decimal(raw);
-      return n * factor;
-    },
-  );
+  take(/(\d+(?:[.,]\d+)?)\s*(millones|millon|palos?|mil|k|lucas?)\b/g, (m) => {
+    const unit = m[2];
+    const factor = /^(millon|palo)/.test(unit) ? 1_000_000 : 1_000;
+    const raw = m[1];
+    const n = /^\d{1,3}(?:\.\d{3})+$/.test(raw)
+      ? Number(raw.replace(/\./g, ""))
+      : decimal(raw);
+    return n * factor;
+  });
   take(/\$?\s*(\d{1,3}(?:\.\d{3})+)(?:,(\d{1,2}))?(?!\d)/g, (m) =>
     Number(m[1].replace(/\./g, "") + (m[2] ? "." + m[2] : "")),
   );
@@ -164,7 +162,12 @@ function monthRows(data: Ledger, month: string, date: string) {
   const rows = data.categories
     .filter((c) => !c.archived)
     .map((c) => {
-      const budget = toBase(data, allocation(data, c, month), c.currency, month);
+      const budget = toBase(
+        data,
+        allocation(data, c, month),
+        c.currency,
+        month,
+      );
       const spent = info.categorySpent[c.id] ?? 0;
       const due = pending
         .filter((r) => r.category === c.id)
@@ -183,7 +186,11 @@ function monthRows(data: Ledger, month: string, date: string) {
   return { info, rows, assigned, base, pending };
 }
 
-export function previousAverage(data: Ledger, categoryId: string, month: string) {
+export function previousAverage(
+  data: Ledger,
+  categoryId: string,
+  month: string,
+) {
   const totals = [1, 2, 3].map((back) => {
     const m = shift(month, -back);
     return data.expenses
@@ -191,7 +198,9 @@ export function previousAverage(data: Ledger, categoryId: string, month: string)
       .reduce((sum, e) => sum + expenseValue(data, e), 0);
   });
   const used = totals.filter((t) => t > 0);
-  return used.length ? Math.round(used.reduce((a, b) => a + b, 0) / used.length) : 0;
+  return used.length
+    ? Math.round(used.reduce((a, b) => a + b, 0) / used.length)
+    : 0;
 }
 
 // Foto del mes para el modelo. Los importes van ya formateados.
@@ -248,7 +257,11 @@ export function overview(data: Ledger, date = today()) {
   };
 }
 
-export function categoryHistory(data: Ledger, categoryId: string, date = today()) {
+export function categoryHistory(
+  data: Ledger,
+  categoryId: string,
+  date = today(),
+) {
   const category = data.categories.find((c) => c.id === categoryId);
   if (!category) return { error: "Categoría inexistente." };
   const month = date.slice(0, 7);
@@ -393,7 +406,10 @@ export function planReallocation(
   const raiseIds = new Set(
     needs
       .map((n) => n.categoryId)
-      .filter((id): id is string => !!id && rows.some((r) => r.category.id === id && r.editable)),
+      .filter(
+        (id): id is string =>
+          !!id && rows.some((r) => r.category.id === id && r.editable),
+      ),
   );
   const candidates = rows
     .filter(
@@ -448,7 +464,10 @@ export function planReallocation(
     const tier = (essential: boolean, share: number) =>
       candidates
         .filter((c) => c.essential === essential)
-        .map((c) => ({ id: c.row.category.id, cap: roundPeso(c.capacity * share) }))
+        .map((c) => ({
+          id: c.row.category.id,
+          cap: roundPeso(c.capacity * share),
+        }))
         .filter((c) => c.cap > 0);
     const first = tier(false, def.share);
     const cutMap = new Map<string, number>(
@@ -456,7 +475,10 @@ export function planReallocation(
     );
     const done = [...cutMap.values()].reduce((a, b) => a + b, 0);
     if (done < toCut && def.essentialShare > 0)
-      for (const [id, amount] of spread(tier(true, def.essentialShare), toCut - done))
+      for (const [id, amount] of spread(
+        tier(true, def.essentialShare),
+        toCut - done,
+      ))
         cutMap.set(id, (cutMap.get(id) ?? 0) + amount);
     const cuts: PlanCut[] = [...cutMap.entries()]
       .filter(([, amount]) => amount > 0)
@@ -542,11 +564,14 @@ export function applyPlan(
   if (!scenario) throw new Error("Esa alternativa no existe.");
   const { info, rows, assigned } = monthRows(data, month, date);
   const targets = new Map<string, { from: number; to: number }>();
-  for (const c of scenario.cuts) targets.set(c.categoryId, { from: c.from, to: c.to });
-  for (const r of scenario.raises) targets.set(r.categoryId, { from: r.from, to: r.to });
+  for (const c of scenario.cuts)
+    targets.set(c.categoryId, { from: c.from, to: c.to });
+  for (const r of scenario.raises)
+    targets.set(r.categoryId, { from: r.from, to: r.to });
   for (const o of overrides) {
     const target = targets.get(o.categoryId);
-    if (!target) throw new Error("Solo podés editar las categorías de la propuesta.");
+    if (!target)
+      throw new Error("Solo podés editar las categorías de la propuesta.");
     if (!Number.isSafeInteger(o.to) || o.to < 0)
       throw new Error("Revisá los importes editados.");
     target.to = o.to;
@@ -558,9 +583,13 @@ export function applyPlan(
     if (!row || !row.editable)
       throw new Error("Una categoría de la propuesta ya no está disponible.");
     if (row.budget !== target.from)
-      throw new Error("Tus montos cambiaron desde la propuesta. Pedime una nueva.");
+      throw new Error(
+        "Tus montos cambiaron desde la propuesta. Pedime una nueva.",
+      );
     if (target.to < row.spent + row.due && target.to < target.from)
-      throw new Error(`En ${row.category.name} ya gastaste o debés más que ese monto.`);
+      throw new Error(
+        `En ${row.category.name} ya gastaste o debés más que ese monto.`,
+      );
     next = { ...next, [id]: target.to };
     total += target.to - target.from;
   }

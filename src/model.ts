@@ -85,7 +85,14 @@ export type Message = {
   id: string;
   role: "user" | "assistant";
   text: string;
+  at?: number;
   proposal?: Proposal;
+};
+export type Chat = {
+  id: string;
+  title: string;
+  updatedAt: number;
+  messages: Message[];
 };
 export type Ledger = {
   categories: Category[];
@@ -94,6 +101,7 @@ export type Ledger = {
   reserves: Reserve[];
   incomes?: Income[];
   messages: Message[];
+  chats?: Chat[];
   budget: number;
   rate: number;
   nzdPerUsd?: number;

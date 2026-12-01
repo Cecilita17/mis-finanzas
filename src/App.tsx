@@ -605,7 +605,7 @@ export default function App() {
     </div>
   );
   return (
-    <div className="app">
+    <div className={"app" + (page === "assistant" ? " chat-page" : "")}>
       {drawer && (
         <button
           className="drawer-backdrop"
@@ -693,6 +693,7 @@ export default function App() {
         </div>
       </aside>
       <main className="workspace">
+        {page !== "assistant" && (
         <header className="topbar">
           <button
             className="icon-button mobile-menu"
@@ -723,6 +724,7 @@ export default function App() {
             </button>
           </div>
         </header>
+        )}
         <div className="content">
           {!online && (
             <p className="offline-note" role="status">
@@ -730,6 +732,7 @@ export default function App() {
               vuelvas a conectarte.
             </p>
           )}
+          {page !== "assistant" && (
           <div className="page-heading">
             <div>
               {page === "detail" && (
@@ -771,6 +774,7 @@ export default function App() {
               </button>
             ) : null}
           </div>
+          )}
           {page === "home" && (
             <div className="home-grid">
               <div className="main-column">
@@ -1126,6 +1130,7 @@ export default function App() {
             <Assistant
               paymentNotice={paymentNotice}
               dismissPaymentNotice={() => setPaymentNotice(null)}
+              openMenu={() => setDrawer(true)}
               data={data}
               session={session}
               save={save}
@@ -1616,7 +1621,7 @@ export default function App() {
             <span>
               <Icon size={21} />
             </span>
-            {label}
+            {id === "assistant" ? "Asistente" : label}
           </button>
         ))}
       </nav>

@@ -1,202 +1,349 @@
 import { useState } from "react";
-import { Check, Pencil, Repeat, X } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Coins,
+  Pencil,
+  Tag,
+  Wallet,
+  X,
+} from "lucide-react";
 import type { Scenario } from "./advisor";
+import { icons } from "./icons";
 import { amountInput, cents, money, type Ledger, type Proposal } from "./model";
 
 type Props = {
   proposal: Proposal;
   data: Ledger;
   busy: boolean;
-  apply: (scenario: string, overrides: { categoryId: string; to: number }[]) => void;
+  apply: (
+    scenario: string,
+    overrides: { categoryId: string; to: number }[],
+  ) => void;
   another: () => void;
   discard: () => void;
 };
 
-function Bar({ from, to, spent }: { from: number; to: number; spent: number }) {
-  const pct = (value: number) =>
-    from > 0 ? Math.max(0, Math.min(100, (value / from) * 100)) : 0;
+type Row = {
+  categoryId: string;
+  name: string;
+  from: number;
+  to: number;
+  spent: number;
+  consequence: string;
+};
+
+export function Bars() {
   return (
-    <div className="plan-bar" aria-hidden="true">
-      <span className="plan-before" />
-      <span className="plan-after" style={{ width: pct(to) + "%" }} />
-      <span className="plan-spent" style={{ width: pct(Math.min(spent, to)) + "%" }} />
-    </div>
+    <svg className="fin-bars" viewBox="0 0 54 48" aria-hidden="true">
+      <rect x="2" y="30" width="12" height="16" rx="3" />
+      <rect x="20" y="20" width="12" height="26" rx="3" />
+      <rect x="38" y="4" width="12" height="42" rx="3" />
+    </svg>
   );
 }
 
-export default function PlanCard({ proposal, data, busy, apply, another, discard }: Props) {
+export default function PlanCard({
+  proposal,
+  data,
+  busy,
+  apply,
+  another,
+  discard,
+}: Props) {
   const plan = proposal.plan!;
+  const applied = proposal.applied;
+  const discarded = proposal.status === "discarded";
   const [index, setIndex] = useState(0);
+  const [reviewing, setReviewing] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState(false);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const currency = data.baseCurrency ?? "ARS";
   const fmt = (value: number) => money(value, currency);
-  const applied = proposal.applied;
   const shown: Scenario =
     plan.scenarios.find((s) => s.id === applied?.scenario) ??
     plan.scenarios[Math.min(index, plan.scenarios.length - 1)];
-  const rows: {
-    categoryId: string;
-    name: string;
-    from: number;
-    to: number;
-    spent: number;
-    consequence: string;
-  }[] = [
+  const rows: Row[] = [
     ...shown.cuts,
     ...shown.raises.map((r) => ({ ...r, spent: 0, consequence: "" })),
   ];
-  const value = (id: string, fallback: number) => {
-    if (applied) return applied.overrides.find((o) => o.categoryId === id)?.to ?? fallback;
-    const raw = edits[id];
-    if (raw === undefined) return fallback;
+  const target = (row: Row) => {
+    if (applied)
+      return (
+        applied.overrides.find((o) => o.categoryId === row.categoryId)?.to ??
+        row.to
+      );
+    const raw = edits[row.categoryId];
+    if (raw === undefined) return row.to;
     const parsed = cents(raw);
     return Number.isSafeInteger(parsed) ? parsed : NaN;
   };
   const overrides = rows
-    .map((r) => ({ categoryId: r.categoryId, to: value(r.categoryId, r.to) }))
-    .filter((o, i) => edits[rows[i].categoryId] !== undefined && o.to !== rows[i].to);
+    .filter((r) => edits[r.categoryId] !== undefined && target(r) !== r.to)
+    .map((r) => ({ categoryId: r.categoryId, to: target(r) }));
   const invalid = overrides.some((o) => !Number.isSafeInteger(o.to));
-  const cutTotal = shown.cuts.reduce(
-    (sum, c) => sum + (c.from - value(c.categoryId, c.to)),
-    0,
-  );
-  return (
-    <div className="proposal plan-card">
-      <h3>{applied ? "Reorganización aplicada" : "Reorganizar el presupuesto"}</h3>
-      <div className="plan-needs">
-        {plan.needs.map((n, i) => (
-          <span className="plan-chip" key={i}>
-            {n.label} <b>{fmt(n.amount)}</b>
-          </span>
-        ))}
+  const iconOf = (id: string) => {
+    const key = data.categories.find((c) => c.id === id)?.icon as
+      | keyof typeof icons
+      | undefined;
+    return (key && icons[key]) || Tag;
+  };
+  // Cada barra es la parte del total liberado que aporta esa fila.
+  const lines = [
+    ...(shown.fromUnassigned > 0
+      ? [
+          {
+            id: "free",
+            name: "Presupuesto sin asignar",
+            amount: shown.fromUnassigned,
+            Icon: Wallet,
+          },
+        ]
+      : []),
+    ...shown.cuts.map((c) => ({
+      id: c.categoryId,
+      name: c.name,
+      amount: c.from - c.to,
+      Icon: iconOf(c.categoryId),
+    })),
+  ];
+  const total = lines.reduce((sum, l) => sum + l.amount, 0);
+  const cycle = () => {
+    if (plan.scenarios.length > 1) {
+      setIndex((index + 1) % plan.scenarios.length);
+      setEdits({});
+      setEditing(false);
+    } else another();
+  };
+  const title = applied
+    ? "Reorganización aplicada"
+    : discarded
+      ? "Propuesta descartada"
+      : "Propuesta de ajuste";
+  const subtitle = [
+    plan.scenarios.length > 1
+      ? `${shown.label} (${plan.scenarios.indexOf(shown) + 1}/${plan.scenarios.length})`
+      : shown.label,
+    ...plan.needs.map((n) => n.label),
+  ].join(" · ");
+
+  const head = (
+    <div className="fin-head">
+      <span className="fin-icon">
+        <Coins size={28} strokeWidth={1.6} />
+      </span>
+      <div>
+        <h3>{title}</h3>
+        <p>{subtitle}</p>
       </div>
-      {plan.scenarios.length > 1 && !applied && (
-        <div className="plan-tabs" role="tablist">
-          {plan.scenarios.map((s, i) => (
-            <button
-              key={s.id}
-              role="tab"
-              aria-selected={i === index}
-              className={i === index ? "active" : ""}
-              disabled={busy}
-              onClick={() => {
-                setIndex(i);
-                setEdits({});
-                setEditing(false);
-              }}
-            >
-              {s.label}
-            </button>
+      {(applied || discarded) && (
+        <button
+          className="fin-toggle"
+          aria-label={open ? "Ocultar detalle" : "Ver detalle"}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <ChevronDown size={20} className={open ? "up" : ""} />
+        </button>
+      )}
+    </div>
+  );
+
+  if ((applied || discarded) && !open)
+    return (
+      <div className="fin-card compact">
+        {head}
+        <p className="fin-status">
+          {applied ? (
+            <>
+              <Check size={15} /> Aplicada · {fmt(shown.freed)} liberados
+            </>
+          ) : (
+            "Descartada"
+          )}
+        </p>
+      </div>
+    );
+
+  return (
+    <div className="fin-card">
+      {head}
+      <div className="fin-hero">
+        <div>
+          <small>
+            {shown.shortfall > 0
+              ? "Total que se puede liberar"
+              : "Total a liberar"}
+          </small>
+          <strong>{fmt(shown.freed)}</strong>
+        </div>
+        <Bars />
+      </div>
+      {shown.shortfall > 0 && (
+        <p className="fin-warning">
+          Faltan {fmt(shown.shortfall)} para cubrir {fmt(shown.need)}. Probá
+          otra alternativa o reducí el monto.
+        </p>
+      )}
+      {!reviewing && lines.length === 0 && (
+        <p className="fin-hint">No hace falta tocar ninguna categoría.</p>
+      )}
+      {!reviewing && (
+        <div className="fin-rows">
+          {lines.map((l) => (
+            <div className="fin-row" key={l.id}>
+              <span className="fin-tile">
+                <l.Icon size={22} strokeWidth={1.6} />
+              </span>
+              <div className="fin-row-body">
+                <div className="fin-row-top">
+                  <span>{l.name}</span>
+                  <b>−{fmt(l.amount)}</b>
+                </div>
+                <div className="fin-progress" aria-hidden="true">
+                  <span
+                    style={{
+                      width: (total ? (l.amount / total) * 100 : 0) + "%",
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
           ))}
         </div>
       )}
-      <p className="plan-description">
-        <b>{shown.label}.</b> {shown.description}
-      </p>
-      <div className="plan-stats">
-        <div>
-          <small>Necesitás</small>
-          <b>{fmt(shown.need)}</b>
-        </div>
-        <div>
-          <small>De lo sin asignar</small>
-          <b>{fmt(shown.fromUnassigned)}</b>
-        </div>
-        <div>
-          <small>Recortes</small>
-          <b>{fmt(cutTotal)}</b>
-        </div>
-      </div>
-      {shown.shortfall > 0 && (
-        <p className="error">
-          Con este escenario faltan {fmt(shown.shortfall)}. Probá otra alternativa,
-          reducí el monto o repartilo en más de un mes.
-        </p>
-      )}
-      {rows.length === 0 && shown.shortfall === 0 && (
-        <p className="muted">
-          Alcanza con tu presupuesto sin asignar: no hace falta tocar ninguna categoría.
-        </p>
-      )}
-      {rows.map((row) => {
-        const raised = row.to > row.from;
-        const next = value(row.categoryId, row.to);
-        const diff = Number.isFinite(next) ? next - row.from : 0;
-        const consequence = row.consequence;
-        return (
-          <div className="plan-row" key={row.categoryId}>
-            <div className="plan-row-head">
-              <strong>{row.name}</strong>
-              <b className={diff < 0 ? "minus" : "plus"}>
-                {diff > 0 ? "+" : ""}
-                {fmt(diff)}
-              </b>
+      {reviewing && (
+        <div className="fin-review">
+          {!applied && plan.scenarios.length > 1 && (
+            <div className="plan-tabs" role="tablist">
+              {plan.scenarios.map((s, i) => (
+                <button
+                  key={s.id}
+                  role="tab"
+                  aria-selected={i === index}
+                  className={i === index ? "active" : ""}
+                  disabled={busy}
+                  onClick={() => {
+                    setIndex(i);
+                    setEdits({});
+                    setEditing(false);
+                  }}
+                >
+                  {s.label}
+                </button>
+              ))}
             </div>
-            <div className="plan-row-sub">
-              <span>{fmt(row.from)}</span>
-              <span aria-hidden="true">→</span>
-              {editing && !applied ? (
-                <input
-                  aria-label={"Nuevo monto de " + row.name}
-                  inputMode="decimal"
-                  value={edits[row.categoryId] ?? amountInput(row.to)}
-                  onChange={(e) =>
-                    setEdits((v) => ({ ...v, [row.categoryId]: e.target.value }))
-                  }
-                />
-              ) : (
-                <b>{Number.isFinite(next) ? fmt(next) : "—"}</b>
-              )}
-            </div>
-            {!raised && (
-              <Bar
-                from={row.from}
-                to={Number.isFinite(next) ? next : row.to}
-                spent={row.spent}
-              />
-            )}
-            {consequence && !editing && <small>{consequence}</small>}
-          </div>
-        );
-      })}
-      <p className="proposal-total">
-        Queda sin asignar <b>{fmt(shown.leftover)}</b>
-      </p>
-      {applied ? (
-        <p className="status">Aplicada · {shown.label}</p>
-      ) : proposal.status === "discarded" ? (
-        <p className="status">Descartada</p>
-      ) : (
-        <div className="actions">
-          <button
-            className="primary"
-            disabled={busy || invalid}
-            onClick={() => apply(shown.id, overrides)}
-          >
-            <Check size={16} /> Aplicar propuesta
-          </button>
-          {rows.length > 0 && (
-            <button className="secondary" disabled={busy} onClick={() => setEditing(!editing)}>
-              <Pencil size={15} /> {editing ? "Listo" : "Editar"}
-            </button>
           )}
-          <button
-            className="secondary"
-            disabled={busy}
-            onClick={() => {
-              if (plan.scenarios.length > 1) {
-                setIndex((index + 1) % plan.scenarios.length);
-                setEdits({});
-                setEditing(false);
-              } else another();
-            }}
-          >
-            <Repeat size={15} /> Ver otra alternativa
-          </button>
-          <button className="text-button" disabled={busy} onClick={discard}>
-            <X size={16} /> Descartar
-          </button>
+          <p className="fin-hint">{shown.description}</p>
+          <div className="fin-stats">
+            <div>
+              <small>Necesitás</small>
+              <b>{fmt(shown.need)}</b>
+            </div>
+            <div>
+              <small>Sin asignar</small>
+              <b>{fmt(shown.fromUnassigned)}</b>
+            </div>
+            <div>
+              <small>Recortes</small>
+              <b>{fmt(shown.freed - shown.fromUnassigned)}</b>
+            </div>
+          </div>
+          {rows.map((row) => {
+            const next = target(row);
+            const diff = Number.isFinite(next) ? next - row.from : 0;
+            const Icon = iconOf(row.categoryId);
+            return (
+              <div className="fin-row review" key={row.categoryId}>
+                <span className="fin-tile">
+                  <Icon size={22} strokeWidth={1.6} />
+                </span>
+                <div className="fin-row-body">
+                  <div className="fin-row-top">
+                    <span>{row.name}</span>
+                    <b className={diff < 0 ? "minus" : "plus"}>
+                      {diff > 0 ? "+" : diff < 0 ? "−" : ""}
+                      {fmt(Math.abs(diff))}
+                    </b>
+                  </div>
+                  <div className="fin-change">
+                    <span>{fmt(row.from)}</span>
+                    <ArrowRight size={14} />
+                    {editing && !applied ? (
+                      <input
+                        aria-label={"Nuevo monto de " + row.name}
+                        inputMode="decimal"
+                        value={edits[row.categoryId] ?? amountInput(row.to)}
+                        onChange={(e) =>
+                          setEdits((v) => ({
+                            ...v,
+                            [row.categoryId]: e.target.value,
+                          }))
+                        }
+                      />
+                    ) : (
+                      <b>{Number.isFinite(next) ? fmt(next) : "—"}</b>
+                    )}
+                  </div>
+                  {row.consequence && !editing && (
+                    <small>{row.consequence}</small>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          <p className="fin-leftover">
+            Queda sin asignar <b>{fmt(shown.leftover)}</b>
+          </p>
+        </div>
+      )}
+      {!applied && !discarded && (
+        <div className={"fin-actions" + (reviewing ? " review" : "")}>
+          {!reviewing ? (
+            <>
+              <button
+                className="fin-btn solid"
+                disabled={busy}
+                onClick={() => setReviewing(true)}
+              >
+                Revisar propuesta <ArrowRight size={20} />
+              </button>
+              <button className="fin-btn ghost" disabled={busy} onClick={cycle}>
+                Ver otra opción
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                className="fin-btn solid"
+                disabled={busy || invalid}
+                onClick={() => apply(shown.id, overrides)}
+              >
+                <Check size={18} /> Aplicar propuesta
+              </button>
+              {rows.length > 0 && (
+                <button
+                  className="fin-btn ghost"
+                  disabled={busy}
+                  onClick={() => setEditing(!editing)}
+                >
+                  <Pencil size={16} /> {editing ? "Listo" : "Editar"}
+                </button>
+              )}
+              <button
+                className="fin-btn ghost"
+                disabled={busy}
+                onClick={() => setReviewing(false)}
+              >
+                Volver
+              </button>
+              <button className="fin-link" disabled={busy} onClick={discard}>
+                <X size={16} /> Descartar
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

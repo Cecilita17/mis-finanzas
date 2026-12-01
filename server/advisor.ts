@@ -80,7 +80,8 @@ const tools = [
               amount: { type: "number", description: "Importe en pesos" },
               categoryId: {
                 type: "string",
-                description: "Solo si el dinero se asigna a una categoría existente",
+                description:
+                  "Solo si el dinero se asigna a una categoría existente",
               },
             },
             required: ["label", "amount"],
@@ -143,7 +144,8 @@ const allowedAmounts = (values: Set<number>) => {
     list.some((a) =>
       list.some(
         (b) =>
-          Math.abs(a + b - value) <= 100 || Math.abs(Math.abs(a - b) - value) <= 100,
+          Math.abs(a + b - value) <= 100 ||
+          Math.abs(Math.abs(a - b) - value) <= 100,
       ),
     );
   return near;
@@ -173,9 +175,11 @@ export async function runAdvisor(input: {
   const money = (v: number) => formatMoney(v, data.baseCurrency);
   const view = overview(data, date);
   const allowed = new Set<number>();
-  const remember = (text: string) => figuresIn(text).forEach((v) => allowed.add(v));
+  const remember = (text: string) =>
+    figuresIn(text).forEach((v) => allowed.add(v));
   remember(JSON.stringify(view));
-  for (const turn of input.history) if (turn.role === "user") remember(turn.text);
+  for (const turn of input.history)
+    if (turn.role === "user") remember(turn.text);
   const userAmounts = parseAmounts(input.userText);
   userAmounts.forEach((v) => allowed.add(v));
   let plan: Plan | undefined;
@@ -198,9 +202,14 @@ export async function runAdvisor(input: {
         "\n\ndatos = " +
         JSON.stringify({ ...view, ultimaPropuesta: last }),
     },
-    ...input.history.slice(-14).map(
-      (turn): ChatMessage => ({ role: turn.role, content: turn.text.slice(0, 1200) }),
-    ),
+    ...input.history
+      .slice(-14)
+      .map(
+        (turn): ChatMessage => ({
+          role: turn.role,
+          content: turn.text.slice(0, 1200),
+        }),
+      ),
     {
       role: "user",
       content: JSON.stringify({
@@ -221,10 +230,15 @@ export async function runAdvisor(input: {
       const parsed = schema.safeParse(args);
       return parsed.success
         ? run(parsed.data)
-        : { error: "Argumentos inválidos: " + parsed.error.issues[0]?.path.join(".") };
+        : {
+            error:
+              "Argumentos inválidos: " + parsed.error.issues[0]?.path.join("."),
+          };
     };
     if (name === "get_category_history")
-      return guard(toolInput.history, (a) => categoryHistory(data, a.categoryId, date));
+      return guard(toolInput.history, (a) =>
+        categoryHistory(data, a.categoryId, date),
+      );
     if (name === "search_expenses")
       return guard(toolInput.search, (a) => searchExpenses(data, a));
     if (name === "evaluate_purchase")
@@ -246,7 +260,8 @@ export async function runAdvisor(input: {
           a.needs.map((n) => ({
             label: n.label,
             amount: Math.round(n.amount * 100),
-            categoryId: n.categoryId && ids.has(n.categoryId) ? n.categoryId : undefined,
+            categoryId:
+              n.categoryId && ids.has(n.categoryId) ? n.categoryId : undefined,
           })),
           (a.excludedCategoryIds ?? []).filter((id) => ids.has(id)),
           date,
@@ -268,28 +283,30 @@ export async function runAdvisor(input: {
               consecuencia: c.consequence,
             })),
           })),
-          nota:
-            "La app mostrará la tarjeta con todos los escenarios y botones. Resumí la situación y recomendá uno.",
+          nota: "La app mostrará la tarjeta con todos los escenarios y botones. Resumí la situación y recomendá uno.",
         };
       });
     return { error: "Herramienta desconocida." };
   };
 
   const complete = async () => {
-    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer " + input.apiKey,
-        "Content-Type": "application/json",
+    const response = await fetch(
+      "https://api.groq.com/openai/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + input.apiKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: input.model,
+          temperature: 0.4,
+          messages,
+          tools,
+          tool_choice: "auto",
+        }),
       },
-      body: JSON.stringify({
-        model: input.model,
-        temperature: 0.4,
-        messages,
-        tools,
-        tool_choice: "auto",
-      }),
-    });
+    );
     if (!response.ok) throw new Error("advisor-upstream");
     const raw = await response.json();
     return raw.choices?.[0]?.message as
@@ -303,12 +320,20 @@ export async function runAdvisor(input: {
     const message = await complete();
     const calls = message?.tool_calls ?? [];
     if (calls.length) {
-      messages.push({ role: "assistant", content: message?.content ?? null, tool_calls: calls });
+      messages.push({
+        role: "assistant",
+        content: message?.content ?? null,
+        tool_calls: calls,
+      });
       for (const call of calls) {
         const output = execute(call.function.name, call.function.arguments);
         const serialized = JSON.stringify(output);
         remember(serialized);
-        messages.push({ role: "tool", tool_call_id: call.id, content: serialized });
+        messages.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content: serialized,
+        });
       }
       continue;
     }
