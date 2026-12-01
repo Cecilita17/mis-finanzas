@@ -26,6 +26,8 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
   let ledger: Ledger = structuredClone(initial);
   let version = 0;
   let result: unknown;
+  let advisorScript: { content?: string | null; tool_calls?: unknown[] }[] = [];
+  const groqSent: { messages: { role: string; content?: string }[] }[] = [];
   process.env.SUPABASE_URL = "https://db.example.test";
   process.env.SUPABASE_PUBLISHABLE_KEY = "test-key";
   process.env.GROQ_API_KEY = "test-groq";
@@ -34,10 +36,18 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
     Response.json(data, { status });
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
-    if (url.hostname === "api.groq.com")
+    if (url.hostname === "api.groq.com") {
+      const sent = JSON.parse(String(init?.body));
+      if (sent.tools) {
+        groqSent.push(sent);
+        return response({
+          choices: [{ message: advisorScript.shift() ?? { content: "Contame un poco más." } }],
+        });
+      }
       return response({
         choices: [{ message: { content: JSON.stringify(result) } }],
       });
+    }
     if (url.pathname === "/auth/v1/user")
       return response({
         id: user,
@@ -296,6 +306,73 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
     assert.equal(sloppy.items[0].method, "Otro");
     assert.equal(sloppy.items[0].category, "");
     assert.equal(sloppy.items[0].date, date);
+    // Asesor conversacional: consulta abierta con herramientas y propuesta.
+    result = { route: "advisor", text: "" };
+    advisorScript = [
+      {
+        tool_calls: [
+          {
+            id: "t1",
+            function: {
+              name: "plan_reallocation",
+              arguments: JSON.stringify({
+                needs: [
+                  { label: "Compra", amount: 150000 },
+                  { label: "Marido", amount: 100000 },
+                ],
+              }),
+            },
+          },
+        ],
+      },
+      { content: "Necesitás liberar plata para dos gastos. Mirá las alternativas de abajo." },
+    ];
+    const asked = "Tengo un problema: necesito una compra de 150k y 100k extra para mi marido. No sé cómo organizarme.";
+    const advised = await proposal({ text: asked });
+    assert.ok(advised.plan && advised.plan.scenarios.length >= 1);
+    assert.equal(advised.items.length, 0);
+    assert.equal(advised.plan.needs.reduce((n, x) => n + x.amount, 0), 25_000_000);
+    const advisorRequest = groqSent.at(-1)!;
+    assert.match(advisorRequest.messages[0].content ?? "", /datos = /);
+    assert.ok(
+      advisorRequest.messages.some(
+        (m) => m.role === "user" && /150000/.test(m.content ?? ""),
+      ),
+    );
+    const before = JSON.stringify(ledger.months);
+    assert.equal(JSON.stringify(ledger.months), before, "proponer no modifica nada");
+    const scenarioId = advised.plan.scenarios[0].id;
+    const apply = (overrides: object[] = []) =>
+      call({ action: "apply_plan", id: advised.id, scenario: scenarioId, overrides });
+    const stale = structuredClone(advised);
+    assert.equal((await call({ action: "apply_plan", id: crypto.randomUUID(), scenario: scenarioId })).status, 422);
+    const cut = advised.plan.scenarios[0].cuts[0];
+    if (cut) {
+      assert.equal((await apply([{ categoryId: "no-existe", to: 1 }])).status, 422);
+      assert.equal((await apply([{ categoryId: cut.categoryId, to: 0 }])).status, 422);
+    }
+    assert.equal((await apply()).status, 200);
+    assert.equal((await apply()).status, 200);
+    const month = today().slice(0, 7);
+    for (const c of advised.plan.scenarios[0].cuts)
+      assert.equal(ledger.months[month].allocations[c.categoryId], c.to);
+    assert.equal(ledger.messages.find((m) => m.proposal?.id === stale.id)?.proposal?.status, "saved");
+    // Memoria: el turno siguiente recibe la conversación y la última propuesta.
+    advisorScript = [{ content: "Listo, ajusto el criterio." }];
+    await proposal({ text: "Prefiero no tocar comida" }).catch(() => undefined);
+    const followUp = groqSent.at(-1)!;
+    assert.ok(followUp.messages.some((m) => m.role === "user" && (m.content ?? "").includes("marido")));
+    assert.match(followUp.messages[0].content ?? "", /ultimaPropuesta/);
+    // Cifras inventadas: se corrige y, si persiste, se descartan las oraciones.
+    advisorScript = [
+      { content: "Te sobran $9.999.999 este mes." },
+      { content: "Te sobran $9.999.999 de nuevo. Revisemos juntos tus categorías." },
+    ];
+    const guarded = await call({ action: "ask", text: "¿Cómo llego a fin de mes?" });
+    const guardedText = ((await guarded.json()) as { messages: Message[] }).messages[1].text;
+    assert.doesNotMatch(guardedText, /9\.999\.999/);
+    assert.match(guardedText, /categorías/);
+    result = { route: "advisor", text: "" };
     result = {
       text: "Subo el presupuesto a $1.650.000 y ropa a $50.000",
       budget: { amount: 165_000_000 },

@@ -23,6 +23,7 @@ import {
   type Proposal,
   type ReceiptReview,
 } from "./model";
+import PlanCard from "./PlanCard";
 import {
   refersToMercadoPagoNotice,
   type MercadoPagoNotice,
@@ -61,7 +62,7 @@ export default function Assistant({
   const prompts = [
     "¿Cuánto puedo gastar hoy?",
     "¿Cuánto me queda para almuerzo y cena?",
-    "¿Cómo puedo reorganizar mi presupuesto?",
+    "Necesito gastar de más este mes, ¿cómo me organizo?",
   ];
   useEffect(() => {
     if (data.messages.length)
@@ -213,7 +214,39 @@ export default function Assistant({
         {data.messages.map((m) => (
           <div className={"message " + m.role} key={m.id}>
             <div className="bubble">{m.text}</div>
-            {m.proposal && (
+            {m.proposal?.plan && (
+              <PlanCard
+                proposal={m.proposal}
+                data={data}
+                busy={busy}
+                apply={(scenario, overrides) =>
+                  void run(async () => {
+                    await call({
+                      action: "apply_plan",
+                      id: m.proposal!.id,
+                      scenario,
+                      overrides,
+                    });
+                    await refresh();
+                    notify("Presupuesto reorganizado.");
+                  })
+                }
+                another={() => void ask("Mostrame otra opción")}
+                discard={() =>
+                  void run(() =>
+                    save((d) => ({
+                      ...d,
+                      messages: d.messages.map((x) =>
+                        x.id === m.id && x.proposal && !x.proposal.status
+                          ? { ...x, proposal: { ...x.proposal, status: "discarded" } }
+                          : x,
+                      ),
+                    })),
+                  )
+                }
+              />
+            )}
+            {m.proposal && !m.proposal.plan && (
               <ProposalCard
                 proposal={m.proposal}
                 data={data}

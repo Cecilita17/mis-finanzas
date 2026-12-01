@@ -50,6 +50,7 @@ export type Reserve = {
   amount: number;
   description: string;
 };
+import type { Plan } from "./advisor";
 export type Income = {
   id: string;
   date: string;
@@ -65,6 +66,8 @@ export type Proposal = {
   incomes?: Income[];
   balance?: { amount: number };
   budget?: { amount: number };
+  plan?: Plan;
+  applied?: { scenario: string; overrides: { categoryId: string; to: number }[] };
   receipt?: {
     hash: string;
     path: string;
