@@ -693,8 +693,25 @@ export async function handler(request: Request) {
     const statesAmount = /\d|\b(?:mil|luca|lucas|palo|palos|k)\b/i.test(
       body.text ?? "",
     );
+    const asksUnassigned =
+      !image &&
+      /(?:sin|no) (?:categoria|asign)|fuera de (?:los |lo )?(?:montos|asignad|categorias)|queda libre|libre (?:sin|de|en) categoria/.test(
+        (body.text ?? "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase(),
+      );
+    const idle =
+      !result.data.items.length &&
+      !result.data.incomes.length &&
+      !result.data.balance &&
+      !result.data.category &&
+      !result.data.receipt;
     const suggestion = {
       ...result.data,
+      query:
+        result.data.query ??
+        (asksUnassigned && idle ? { kind: "unassigned" as const } : undefined),
       balance: statesAmount ? result.data.balance : undefined,
       items: result.data.items.map((i) => ({
         ...i,
@@ -832,7 +849,7 @@ export async function handler(request: Request) {
             : suggestion.text) ||
         (proposal
           ? "Revisá esta propuesta."
-          : "No encontré movimientos para registrar."),
+          : "No entendí el pedido. Probá con algo como «gasté 5 mil en farmacia», «me entraron 400 mil» o «cuánto me queda por día»."),
       proposal,
     };
     const incoming: Message = {

@@ -301,6 +301,15 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
     const inventedBody = (await invented.json()) as { messages: Message[] };
     assert.equal(inventedBody.messages[1].proposal, undefined);
     assert.doesNotMatch(inventedBody.messages[1].text, /1\.498\.760/);
+    result = { text: "", query: { kind: "sin_asignar" } };
+    const routed = await call({
+      action: "ask",
+      text: "Cada categoría tiene un monto asignado, quisiera saber cuánto de esos 1.600.000 queda libre sin categoría asignada porfavor",
+    });
+    assert.match(
+      ((await routed.json()) as { messages: Message[] }).messages[1].text,
+      /no están asignados|te pasaste/,
+    );
     result = { text: "", query: { kind: "unassigned" } };
     const free = await call({ action: "ask", text: "cuanto me queda fuera de las categorias?" });
     const freeBody = (await free.json()) as { messages: Message[] };
