@@ -10,7 +10,7 @@ import {
   toBase,
   today,
   type Ledger,
-} from "./model";
+} from "./model.js";
 
 // Núcleo determinista del asesor: todas las cifras que ve el usuario se
 // calculan acá. El modelo de lenguaje solo conversa y decide qué herramienta usar.
