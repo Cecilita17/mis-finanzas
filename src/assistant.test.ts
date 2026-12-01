@@ -296,6 +296,15 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
     assert.equal(sloppy.items[0].method, "Otro");
     assert.equal(sloppy.items[0].category, "");
     assert.equal(sloppy.items[0].date, date);
+    result = { text: "Te quedan $1.498.760", balance: { amount: 149_876_000 } };
+    const invented = await call({ action: "ask", text: "cuanto me queda de ropa?" });
+    const inventedBody = (await invented.json()) as { messages: Message[] };
+    assert.equal(inventedBody.messages[1].proposal, undefined);
+    assert.doesNotMatch(inventedBody.messages[1].text, /1\.498\.760/);
+    result = { text: "", query: { kind: "unassigned" } };
+    const free = await call({ action: "ask", text: "cuanto me queda fuera de las categorias?" });
+    const freeBody = (await free.json()) as { messages: Message[] };
+    assert.match(freeBody.messages[1].text, /no están asignados|te pasaste/);
     result = { text: "Revisá tu saldo.", balance: { amount: 15_000_000 } };
     const balance = await proposal({ text: "Tengo 150 mil en mano" });
     assert.equal(balance.balance?.amount, 15_000_000);
