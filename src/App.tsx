@@ -960,6 +960,25 @@ export default function App() {
                   {archive ? "Ver activas" : "Ver archivadas"}
                 </button>
               </div>
+              {(() => {
+                const assigned = active.reduce(
+                  (sum, c) =>
+                    sum + toBase(data, allocation(data, c, month), c.currency, month),
+                  0,
+                );
+                const free = info.budget - assigned;
+                return (
+                  <p className={free < 0 ? "error" : "muted"}>
+                    Presupuesto {money(info.budget)} · asignado a categorías{" "}
+                    {money(assigned)} ·{" "}
+                    <b>
+                      {free < 0
+                        ? "te pasaste por " + money(-free)
+                        : "sin asignar " + money(free)}
+                    </b>
+                  </p>
+                );
+              })()}
               {[...new Set(active.map((c) => c.group).filter(Boolean))].map(
                 (group) => (
                   <div className="group-line" key={group}>
