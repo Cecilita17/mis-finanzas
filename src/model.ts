@@ -64,6 +64,7 @@ export type Proposal = {
   category?: Category;
   incomes?: Income[];
   balance?: { amount: number };
+  budget?: { amount: number };
   receipt?: {
     hash: string;
     path: string;

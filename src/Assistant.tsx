@@ -368,12 +368,20 @@ function ProposalCard({
           ? "Revisión del comprobante"
           : proposal.category
             ? "Cambio de categoría"
-            : proposal.balance
+            : proposal.budget && !proposal.items.length
+              ? "Presupuesto mensual"
+              : proposal.balance
               ? "Corregir saldo en mano"
               : proposal.incomes && !proposal.items.length
                 ? "Ingresos propuestos"
                 : "Gastos propuestos"}
       </h3>
+      {proposal.budget && (
+        <p>
+          Nuevo presupuesto del mes:{" "}
+          <b>{money(proposal.budget.amount, data.baseCurrency)}</b>
+        </p>
+      )}
       {proposal.balance && (
         <p>
           Saldo real: <b>{money(proposal.balance.amount, data.baseCurrency)}</b>

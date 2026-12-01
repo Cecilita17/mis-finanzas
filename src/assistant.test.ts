@@ -296,6 +296,17 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
     assert.equal(sloppy.items[0].method, "Otro");
     assert.equal(sloppy.items[0].category, "");
     assert.equal(sloppy.items[0].date, date);
+    result = {
+      text: "Subo el presupuesto a $1.650.000 y ropa a $50.000",
+      budget: { amount: 165_000_000 },
+      category: { id: "1", amount: 5_000_000 },
+    };
+    const raise = await proposal({ text: "Agregame a ropa 50.000 y subí el presupuesto a 1.650.000" });
+    assert.equal(raise.budget?.amount, 165_000_000);
+    const raised = await call({ action: "confirm", id: raise.id, items: [] });
+    assert.equal(raised.status, 200, await raised.clone().text());
+    assert.equal(ledger.months[date.slice(0, 7)].budget, 165_000_000);
+    assert.equal(ledger.categories.find((c) => c.id === "1")?.amount, 5_000_000);
     result = { text: "Te quedan $1.498.760", balance: { amount: 149_876_000 } };
     const invented = await call({ action: "ask", text: "cuanto me queda de ropa?" });
     const inventedBody = (await invented.json()) as { messages: Message[] };
