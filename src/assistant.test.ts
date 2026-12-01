@@ -274,6 +274,28 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
     assert.equal(ledger.incomes?.length, 1);
     assert.equal(ledger.incomes?.[0].amount, 40_000_000);
     assert.equal(ledger.expenses.length, countBefore + 1);
+    result = {
+      text: null,
+      items: [
+        {
+          amount: 370000.4,
+          category: null,
+          date: "hoy",
+          description: "Pritty",
+          method: "Mercado Pago",
+        },
+      ],
+      incomes: null,
+      balance: null,
+      category: null,
+      receipt: null,
+    };
+    const sloppy = await proposal({ text: "3700 en pritty" });
+    assert.equal(sloppy.items.length, 1);
+    assert.equal(sloppy.items[0].amount, 370000);
+    assert.equal(sloppy.items[0].method, "Otro");
+    assert.equal(sloppy.items[0].category, "");
+    assert.equal(sloppy.items[0].date, date);
     result = { text: "Revisá tu saldo.", balance: { amount: 15_000_000 } };
     const balance = await proposal({ text: "Tengo 150 mil en mano" });
     assert.equal(balance.balance?.amount, 15_000_000);

@@ -134,21 +134,79 @@ function answer(queryInput: z.infer<typeof query>, data: Ledger, date: string) {
   const remaining = budget - spent;
   return `En ${category.name} gastaste ${money(spent)} de un presupuesto de ${money(budget)}. ${remaining < 0 ? "Superaste el presupuesto por " + money(-remaining) : "Te quedan " + money(remaining)}.`;
 }
+// La salida del modelo es poco confiable: se normalizan campos faltantes, nulos
+// o con formato levemente distinto antes de validar. Lo que se guarda sigue
+// pasando por la confirmación del usuario y por el esquema estricto `item`.
+const methods = [
+  "Efectivo",
+  "Débito",
+  "Tarjeta de crédito",
+  "Transferencia",
+  "Otro",
+] as const;
+const text = (max: number) =>
+  z
+    .string()
+    .nullish()
+    .transform((value) => (value ?? "").slice(0, max));
+const looseCents = z
+  .number()
+  .positive()
+  .max(100_000_000_000)
+  .transform((value) => Math.round(value));
+const looseDate = z
+  .string()
+  .nullish()
+  .transform((value) => {
+    const candidate = (value ?? "").slice(0, 10);
+    return z.iso.date().safeParse(candidate).success ? candidate : today();
+  });
+const aiItem = z.object({
+  amount: looseCents,
+  currency: currency.nullish().catch(undefined),
+  category: text(64),
+  date: looseDate,
+  description: text(240),
+  merchant: text(160),
+  method: z.enum(methods).catch("Otro"),
+  quantity: z.number().positive().nullish().catch(undefined),
+  discount: z
+    .number()
+    .min(0)
+    .max(100_000_000_000)
+    .transform((value) => Math.round(value))
+    .nullish()
+    .catch(undefined),
+});
 const aiResult = z.object({
-  query: query.optional(),
-  text: z.string().max(4500),
-  items: z.array(item).max(100).default([]),
+  query: query.nullish().catch(undefined).transform((v) => v ?? undefined),
+  text: z
+    .string()
+    .nullish()
+    .transform((value) => (value ?? "").slice(0, 4500)),
+  items: z.array(aiItem).max(100).nullish().transform((v) => v ?? []),
   incomes: z
     .array(
       z.object({
-        amount: cents.positive(),
-        date,
-        description: z.string().max(120),
+        amount: looseCents,
+        date: looseDate,
+        description: text(120),
       }),
     )
     .max(10)
-    .default([]),
-  balance: z.object({ amount: cents }).optional(),
+    .nullish()
+    .transform((v) => v ?? []),
+  balance: z
+    .object({
+      amount: z
+        .number()
+        .min(0)
+        .max(100_000_000_000)
+        .transform((value) => Math.round(value)),
+    })
+    .nullish()
+    .catch(undefined)
+    .transform((v) => v ?? undefined),
   category: z
     .object({
       id: z.string().max(64).optional(),
@@ -156,7 +214,9 @@ const aiResult = z.object({
       amount: cents.optional(),
       currency: currency.optional(),
     })
-    .optional(),
+    .nullish()
+    .catch(undefined)
+    .transform((v) => v ?? undefined),
   receipt: z
     .object({
       total: cents.positive(),
@@ -165,7 +225,9 @@ const aiResult = z.object({
         .default(0),
       warnings: z.array(z.string().max(200)).max(40).default([]),
     })
-    .optional(),
+    .nullish()
+    .catch(undefined)
+    .transform((v) => v ?? undefined),
 });
 const confirmItem = item.extend({ id: z.string().max(80) });
 const input = z.discriminatedUnion("action", [
@@ -598,12 +660,27 @@ export async function handler(request: Request) {
     const result = aiResult.safeParse(
       JSON.parse(raw.choices?.[0]?.message?.content ?? "{}"),
     );
-    if (!result.success)
+    if (!result.success) {
+      console.error(
+        "assistant-schema",
+        JSON.stringify(
+          result.error.issues.map((i) => i.path.join(".") + ":" + i.code),
+        ),
+      );
       return fail(
         "La respuesta no se pudo verificar. Probá con un mensaje más claro o una foto más nítida.",
         422,
       );
-    const suggestion = result.data;
+    }
+    const suggestion = {
+      ...result.data,
+      items: result.data.items.map((i) => ({
+        ...i,
+        currency: i.currency ?? data.baseCurrency ?? "ARS",
+        quantity: i.quantity ?? undefined,
+        discount: i.discount ?? undefined,
+      })),
+    };
     if (image && (!suggestion.receipt || !suggestion.items.length))
       return fail(
         "No se pudo verificar el total del ticket. Volvé a tomar la foto.",
