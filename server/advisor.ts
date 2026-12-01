@@ -202,14 +202,12 @@ export async function runAdvisor(input: {
         "\n\ndatos = " +
         JSON.stringify({ ...view, ultimaPropuesta: last }),
     },
-    ...input.history
-      .slice(-14)
-      .map(
-        (turn): ChatMessage => ({
-          role: turn.role,
-          content: turn.text.slice(0, 1200),
-        }),
-      ),
+    ...input.history.slice(-14).map(
+      (turn): ChatMessage => ({
+        role: turn.role,
+        content: turn.text.slice(0, 1200),
+      }),
+    ),
     {
       role: "user",
       content: JSON.stringify({
@@ -307,7 +305,11 @@ export async function runAdvisor(input: {
         }),
       },
     );
-    if (!response.ok) throw new Error("advisor-upstream");
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      console.error("groq-advisor-call", response.status, detail.slice(0, 300));
+      throw new Error("advisor-upstream:" + response.status);
+    }
     const raw = await response.json();
     return raw.choices?.[0]?.message as
       | { content?: string | null; tool_calls?: ToolCall[] }

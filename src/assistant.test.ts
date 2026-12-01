@@ -25,6 +25,7 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
   const date = today();
   let ledger: Ledger = structuredClone(initial);
   let version = 0;
+  let groqFail: { status: number; advisor: boolean } | null = null;
   let result: unknown;
   let advisorScript: { content?: string | null; tool_calls?: unknown[] }[] = [];
   const groqSent: { messages: { role: string; content?: string }[] }[] = [];
@@ -38,10 +39,18 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
     const url = new URL(String(input));
     if (url.hostname === "api.groq.com") {
       const sent = JSON.parse(String(init?.body));
+      if (groqFail && (!sent.tools || groqFail.advisor))
+        return response({ error: { message: "rate limit" } }, groqFail.status);
       if (sent.tools) {
         groqSent.push(sent);
         return response({
-          choices: [{ message: advisorScript.shift() ?? { content: "Contame un poco más." } }],
+          choices: [
+            {
+              message: advisorScript.shift() ?? {
+                content: "Contame un poco más.",
+              },
+            },
+          ],
         });
       }
       return response({
@@ -271,9 +280,13 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
     assert.equal(ledger.expenses.length, countBefore + 1);
     result = {
       text: "Revisá este ingreso.",
-      incomes: [{ amount: 40_000_000, date, description: "Parte 2 del sueldo" }],
+      incomes: [
+        { amount: 40_000_000, date, description: "Parte 2 del sueldo" },
+      ],
     };
-    const income = await proposal({ text: "Me entraron 400 mil de la parte 2" });
+    const income = await proposal({
+      text: "Me entraron 400 mil de la parte 2",
+    });
     assert.equal(income.items.length, 0);
     assert.equal(income.incomes?.length, 1);
     assert.equal(ledger.incomes?.length ?? 0, 0);
@@ -306,6 +319,30 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
     assert.equal(sloppy.items[0].method, "Otro");
     assert.equal(sloppy.items[0].category, "");
     assert.equal(sloppy.items[0].date, date);
+    // Si falla el análisis estructurado, el asesor igual responde.
+    groqFail = { status: 429, advisor: false };
+    advisorScript = [{ content: "Contame qué querés lograr este mes." }];
+    const survived = await call({
+      action: "ask",
+      text: "Tengo un problema y necesito sugerencias",
+    });
+    assert.equal(survived.status, 200);
+    assert.equal(
+      ((await survived.json()) as { messages: Message[] }).messages[1].text,
+      "Contame qué querés lograr este mes.",
+    );
+    // Si todo falla, el mensaje explica la causa.
+    groqFail = { status: 429, advisor: true };
+    const limited = await call({
+      action: "ask",
+      text: "Tengo un problema y necesito sugerencias",
+    });
+    assert.equal(limited.status, 502);
+    assert.match(
+      ((await limited.json()) as { message: string }).message,
+      /limitando/,
+    );
+    groqFail = null;
     // Asesor conversacional: consulta abierta con herramientas y propuesta.
     result = { route: "advisor", text: "" };
     advisorScript = [
@@ -325,13 +362,20 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
           },
         ],
       },
-      { content: "Necesitás liberar plata para dos gastos. Mirá las alternativas de abajo." },
+      {
+        content:
+          "Necesitás liberar plata para dos gastos. Mirá las alternativas de abajo.",
+      },
     ];
-    const asked = "Tengo un problema: necesito una compra de 150k y 100k extra para mi marido. No sé cómo organizarme.";
+    const asked =
+      "Tengo un problema: necesito una compra de 150k y 100k extra para mi marido. No sé cómo organizarme.";
     const advised = await proposal({ text: asked });
     assert.ok(advised.plan && advised.plan.scenarios.length >= 1);
     assert.equal(advised.items.length, 0);
-    assert.equal(advised.plan.needs.reduce((n, x) => n + x.amount, 0), 25_000_000);
+    assert.equal(
+      advised.plan.needs.reduce((n, x) => n + x.amount, 0),
+      25_000_000,
+    );
     const advisorRequest = groqSent.at(-1)!;
     assert.match(advisorRequest.messages[0].content ?? "", /datos = /);
     assert.ok(
@@ -340,36 +384,75 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
       ),
     );
     const before = JSON.stringify(ledger.months);
-    assert.equal(JSON.stringify(ledger.months), before, "proponer no modifica nada");
+    assert.equal(
+      JSON.stringify(ledger.months),
+      before,
+      "proponer no modifica nada",
+    );
     const scenarioId = advised.plan.scenarios[0].id;
     const apply = (overrides: object[] = []) =>
-      call({ action: "apply_plan", id: advised.id, scenario: scenarioId, overrides });
+      call({
+        action: "apply_plan",
+        id: advised.id,
+        scenario: scenarioId,
+        overrides,
+      });
     const stale = structuredClone(advised);
-    assert.equal((await call({ action: "apply_plan", id: crypto.randomUUID(), scenario: scenarioId })).status, 422);
+    assert.equal(
+      (
+        await call({
+          action: "apply_plan",
+          id: crypto.randomUUID(),
+          scenario: scenarioId,
+        })
+      ).status,
+      422,
+    );
     const cut = advised.plan.scenarios[0].cuts[0];
     if (cut) {
-      assert.equal((await apply([{ categoryId: "no-existe", to: 1 }])).status, 422);
-      assert.equal((await apply([{ categoryId: cut.categoryId, to: 0 }])).status, 422);
+      assert.equal(
+        (await apply([{ categoryId: "no-existe", to: 1 }])).status,
+        422,
+      );
+      assert.equal(
+        (await apply([{ categoryId: cut.categoryId, to: 0 }])).status,
+        422,
+      );
     }
     assert.equal((await apply()).status, 200);
     assert.equal((await apply()).status, 200);
     const month = today().slice(0, 7);
     for (const c of advised.plan.scenarios[0].cuts)
       assert.equal(ledger.months[month].allocations[c.categoryId], c.to);
-    assert.equal(ledger.messages.find((m) => m.proposal?.id === stale.id)?.proposal?.status, "saved");
+    assert.equal(
+      ledger.messages.find((m) => m.proposal?.id === stale.id)?.proposal
+        ?.status,
+      "saved",
+    );
     // Memoria: el turno siguiente recibe la conversación y la última propuesta.
     advisorScript = [{ content: "Listo, ajusto el criterio." }];
     await proposal({ text: "Prefiero no tocar comida" }).catch(() => undefined);
     const followUp = groqSent.at(-1)!;
-    assert.ok(followUp.messages.some((m) => m.role === "user" && (m.content ?? "").includes("marido")));
+    assert.ok(
+      followUp.messages.some(
+        (m) => m.role === "user" && (m.content ?? "").includes("marido"),
+      ),
+    );
     assert.match(followUp.messages[0].content ?? "", /ultimaPropuesta/);
     // Cifras inventadas: se corrige y, si persiste, se descartan las oraciones.
     advisorScript = [
       { content: "Te sobran $9.999.999 este mes." },
-      { content: "Te sobran $9.999.999 de nuevo. Revisemos juntos tus categorías." },
+      {
+        content:
+          "Te sobran $9.999.999 de nuevo. Revisemos juntos tus categorías.",
+      },
     ];
-    const guarded = await call({ action: "ask", text: "¿Cómo llego a fin de mes?" });
-    const guardedText = ((await guarded.json()) as { messages: Message[] }).messages[1].text;
+    const guarded = await call({
+      action: "ask",
+      text: "¿Cómo llego a fin de mes?",
+    });
+    const guardedText = ((await guarded.json()) as { messages: Message[] })
+      .messages[1].text;
     assert.doesNotMatch(guardedText, /9\.999\.999/);
     assert.match(guardedText, /categorías/);
     result = { route: "advisor", text: "" };
@@ -378,14 +461,22 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
       budget: { amount: 165_000_000 },
       category: { id: "1", amount: 5_000_000 },
     };
-    const raise = await proposal({ text: "Agregame a ropa 50.000 y subí el presupuesto a 1.650.000" });
+    const raise = await proposal({
+      text: "Agregame a ropa 50.000 y subí el presupuesto a 1.650.000",
+    });
     assert.equal(raise.budget?.amount, 165_000_000);
     const raised = await call({ action: "confirm", id: raise.id, items: [] });
     assert.equal(raised.status, 200, await raised.clone().text());
     assert.equal(ledger.months[date.slice(0, 7)].budget, 165_000_000);
-    assert.equal(ledger.categories.find((c) => c.id === "1")?.amount, 5_000_000);
+    assert.equal(
+      ledger.categories.find((c) => c.id === "1")?.amount,
+      5_000_000,
+    );
     result = { text: "Te quedan $1.498.760", balance: { amount: 149_876_000 } };
-    const invented = await call({ action: "ask", text: "cuanto me queda de ropa?" });
+    const invented = await call({
+      action: "ask",
+      text: "cuanto me queda de ropa?",
+    });
     const inventedBody = (await invented.json()) as { messages: Message[] };
     assert.equal(inventedBody.messages[1].proposal, undefined);
     assert.doesNotMatch(inventedBody.messages[1].text, /1\.498\.760/);
@@ -399,7 +490,10 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
       /no están asignados|te pasaste/,
     );
     result = { text: "", query: { kind: "unassigned" } };
-    const free = await call({ action: "ask", text: "cuanto me queda fuera de las categorias?" });
+    const free = await call({
+      action: "ask",
+      text: "cuanto me queda fuera de las categorias?",
+    });
     const freeBody = (await free.json()) as { messages: Message[] };
     assert.match(freeBody.messages[1].text, /no están asignados|te pasaste/);
     result = { text: "Revisá tu saldo.", balance: { amount: 15_000_000 } };
