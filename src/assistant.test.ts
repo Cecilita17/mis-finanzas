@@ -39,6 +39,24 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
     const url = new URL(String(input));
     if (url.hostname === "api.groq.com") {
       const sent = JSON.parse(String(init?.body));
+      // Como la API real: rechaza propiedades desconocidas en los mensajes.
+      const allowedKeys = [
+        "role",
+        "content",
+        "tool_calls",
+        "tool_call_id",
+        "name",
+      ];
+      const unknownKey = sent.messages
+        ?.flatMap((m: object) => Object.keys(m))
+        .find((k: string) => !allowedKeys.includes(k));
+      if (unknownKey)
+        return response(
+          {
+            error: { message: "property '" + unknownKey + "' is unsupported" },
+          },
+          400,
+        );
       if (groqFail && (!sent.tools || groqFail.advisor))
         return response({ error: { message: "rate limit" } }, groqFail.status);
       if (sent.tools) {

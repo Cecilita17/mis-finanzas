@@ -836,7 +836,6 @@ export async function handler(request: Request) {
             { role: "system", content: instruction },
             {
               role: "user",
-              at: Date.now(),
               content: image
                 ? [
                     { type: "text", text: prompt },
