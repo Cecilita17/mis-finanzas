@@ -25,6 +25,7 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
   const date = today();
   let ledger: Ledger = structuredClone(initial);
   let version = 0;
+  let storedImage = image;
   let groqFail: { status: number; advisor: boolean } | null = null;
   let result: unknown;
   let advisorScript: { content?: string | null; tool_calls?: unknown[] }[] = [];
@@ -95,7 +96,7 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
       return response(true);
     }
     if (url.pathname.startsWith("/storage/v1/object/"))
-      return new Response(new Uint8Array(image), {
+      return new Response(new Uint8Array(storedImage), {
         headers: { "content-type": "image/png" },
       });
     throw new Error("Ruta de prueba inesperada: " + url.href);
@@ -337,6 +338,87 @@ test("valida en backend propuestas de Groq, confirmaciones y tickets duplicados"
     assert.equal(sloppy.items[0].method, "Otro");
     assert.equal(sloppy.items[0].category, "");
     assert.equal(sloppy.items[0].date, date);
+    // Captura de movimientos de una billetera: no tiene total.
+    const walletShot = await sharp({
+      create: { width: 20, height: 20, channels: 3, background: "#e0e0f0" },
+    })
+      .png()
+      .toBuffer();
+    storedImage = walletShot;
+    const walletHash = createHash("sha256").update(walletShot).digest("hex");
+    const walletPath = user + "/" + walletHash + ".png";
+    const wallet = (merchant: string, amount: number, time: string) => ({
+      amount,
+      currency: "ARS",
+      category: "",
+      date,
+      time,
+      description: "Pago",
+      merchant,
+      method: "Otro",
+    });
+    result = {
+      text: "Leí estos movimientos.",
+      items: [
+        wallet("Uber", 3100, "11:36"),
+        wallet("Uber", 230200, "11:24"),
+        wallet("Farmacias Martinez 6", 3384088, "12:00"),
+      ],
+    };
+    const movements = await proposal({
+      text: "",
+      hash: walletHash,
+      path: walletPath,
+    });
+    assert.equal(movements.receipt, undefined);
+    assert.equal(movements.items.length, 3);
+    assert.ok(movements.items.every((i) => i.id.startsWith("mov-")));
+    assert.equal(new Set(movements.items.map((i) => i.id)).size, 3);
+    const pick = (list: Expense[]) =>
+      list.map((e) => ({ ...e, category: "10" }));
+    const savedBefore = ledger.expenses.length;
+    assert.equal(
+      (
+        await call({
+          action: "confirm",
+          id: movements.id,
+          items: pick(movements.items),
+        })
+      ).status,
+      200,
+    );
+    assert.equal(ledger.expenses.length, savedBefore + 3);
+    // Volver a mandar la misma captura no duplica nada.
+    const again = await call({
+      action: "ask",
+      text: "",
+      hash: walletHash,
+      path: walletPath,
+    });
+    assert.equal(again.status, 409);
+    assert.match(
+      ((await again.json()) as { message: string }).message,
+      /ya estaban registrados/,
+    );
+    assert.equal(ledger.expenses.length, savedBefore + 3);
+    // Una captura parcialmente nueva omite lo ya guardado.
+    result = {
+      text: "Leí estos movimientos.",
+      items: [
+        wallet("Uber", 3100, "11:36"),
+        wallet("Jose Antonio Tame", 120000, "11:06"),
+      ],
+    };
+    const partial = await call({
+      action: "ask",
+      text: "",
+      hash: walletHash,
+      path: walletPath,
+    });
+    const partialBody = (await partial.json()) as { messages: Message[] };
+    assert.equal(partialBody.messages[1].proposal?.items.length, 1);
+    assert.match(partialBody.messages[1].text, /Omití 1 movimiento/);
+    storedImage = image;
     // Si falla el análisis estructurado, el asesor igual responde.
     groqFail = { status: 429, advisor: false };
     advisorScript = [{ content: "Contame qué querés lograr este mes." }];
