@@ -539,38 +539,43 @@ export default function App() {
       </button>
     );
   };
-  const movementList = (entries: Expense[]) =>
-    entries.length ? (
+  const movementList = (entries: Expense[]) => {
+    const sorted = [...entries].sort((a, b) => b.date.localeCompare(a.date));
+    let sage = false;
+    return sorted.length ? (
       <div className="movement-list">
-        {[...entries]
-          .sort((a, b) => b.date.localeCompare(a.date))
-          .map((item) => {
-            const c = data.categories.find((x) => x.id === item.category);
-            return (
-              <div className="movement" key={item.id}>
-                <Glyph category={c} />
-                <div>
-                  <strong>{item.description || c?.name || "Gasto"}</strong>
-                  <small>
-                    {item.date.split("-").reverse().join("/")} ·{" "}
-                    {item.merchant || c?.name || item.method}
-                  </small>
-                </div>
-                <b>{money(item.amount, item.currency)}</b>
-                <button
-                  className="icon-button"
-                  aria-label="Editar gasto"
-                  onClick={() => editExpense(item)}
-                >
-                  <Pencil size={16} />
-                </button>
+        {sorted.map((item, index) => {
+          if (index > 0 && item.date !== sorted[index - 1].date) sage = !sage;
+          const c = data.categories.find((x) => x.id === item.category);
+          return (
+            <div
+              className={sage ? "movement day-sage" : "movement day-gray"}
+              key={item.id}
+            >
+              <Glyph category={c} />
+              <div>
+                <strong>{item.description || c?.name || "Gasto"}</strong>
+                <small>
+                  {item.date.split("-").reverse().join("/")} ·{" "}
+                  {item.merchant || c?.name || item.method}
+                </small>
               </div>
-            );
-          })}
+              <b>{money(item.amount, item.currency)}</b>
+              <button
+                className="icon-button"
+                aria-label="Editar gasto"
+                onClick={() => editExpense(item)}
+              >
+                <Pencil size={16} />
+              </button>
+            </div>
+          );
+        })}
       </div>
     ) : (
       <Empty>Todavía no hay gastos registrados para este período.</Empty>
     );
+  };
   const periodEntries = (categoryId?: string) =>
     data.expenses.filter((e) => {
       if (categoryId && e.category !== categoryId) return false;

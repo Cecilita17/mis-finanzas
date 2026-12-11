@@ -834,6 +834,15 @@ button:active:not(:disabled) {
   flex: 1;
   min-width: 0;
 }
+.movement-list .movement {
+  padding-inline: 8px;
+}
+.movement-list .day-gray {
+  background: color-mix(in srgb, var(--card) 94%, var(--ink));
+}
+.movement-list .day-sage {
+  background: var(--soft-sage);
+}
 .movement small,
 .manage-row small {
   display: block;
